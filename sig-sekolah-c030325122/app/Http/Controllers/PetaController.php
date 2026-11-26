@@ -3,7 +3,8 @@ namespace App\Http\Controllers;
 
 use App\Models\Sekolah;
 use Illuminate\Http\Request;
- use App\Support\Geometri; 
+use Illuminate\Support\Facades\Cache;
+use App\Support\Geometri; 
 class PetaController extends Controller
 {
     public function index()
@@ -13,30 +14,35 @@ class PetaController extends Controller
 
     public function geojson(Request $request)
     {
-        $features = Sekolah::with('profil')
-            ->when($request->jenjang, fn ($q, $j) => $q->where('jenjang', $j))
-            ->when($request->status, fn ($q, $s) => $q->where('status', $s)) // <-- Penambahan Filter Status
-            ->get()
-            ->map(fn ($s) => [
-                'type' => 'Feature',
-                'geometry' => [
-                    'type' => 'Point',
-                    'coordinates' => [$s->longitude, $s->latitude],
-                ],
-                'properties' => [
-                    'npsn'           => $s->npsn,
-                    'nama'           => $s->nama,
-                    'jenjang'        => $s->jenjang,
-                    'status'         => $s->status,
-                    'alamat'         => $s->alamat,
-                    'kecamatan'      => $s->kecamatan,
-                    'telepon'        => $s->telepon,
-                    'kepala_sekolah' => $s->profil?->kepala_sekolah,
-                    'akreditasi'     => $s->profil?->akreditasi,
-                    'jumlah_siswa'   => $s->profil?->jumlah_siswa,
-                    'jumlah_guru'    => $s->profil?->jumlah_guru,
-                ],
-            ]);
+        // Cache kunci dinamis berdasarkan filter jenjang dan status selama 10 menit
+        $cacheKey = 'sekolah_geojson_' . ($request->jenjang ?? 'all') . '_' . ($request->status ?? 'all');
+
+        $features = Cache::remember($cacheKey, now()->addMinutes(10), function () use ($request) {
+            return Sekolah::with('profil')
+                ->when($request->jenjang, fn ($q, $j) => $q->where('jenjang', $j))
+                ->when($request->status, fn ($q, $s) => $q->where('status', $s)) // Penambahan Filter Status
+                ->get()
+                ->map(fn ($s) => [
+                    'type' => 'Feature',
+                    'geometry' => [
+                        'type' => 'Point',
+                        'coordinates' => [$s->longitude, $s->latitude],
+                    ],
+                    'properties' => [
+                        'npsn'           => $s->npsn,
+                        'nama'           => $s->nama,
+                        'jenjang'        => $s->jenjang,
+                        'status'         => $s->status,
+                        'alamat'         => $s->alamat,
+                        'kecamatan'      => $s->kecamatan,
+                        'telepon'        => $s->telepon,
+                        'kepala_sekolah' => $s->profil?->kepala_sekolah,
+                        'akreditasi'     => $s->profil?->akreditasi,
+                        'jumlah_siswa'   => $s->profil?->jumlah_siswa,
+                        'jumlah_guru'    => $s->profil?->jumlah_guru,
+                    ],
+                ]);
+        });
 
         return response()->json([
             'type'     => 'FeatureCollection',
